@@ -1,0 +1,60 @@
+name: fintech-lab
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: fintech
+      POSTGRES_DB: fintech_db
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your shell}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "fintech", "-d", "fintech_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--hostname=http://localhost:8080"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+
+  api:
+    build: .
+    image: fintech-api:1.3.0
+    environment:
+      POSTGRES_USER: fintech
+      POSTGRES_DB: fintech_db
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your shell}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      KEYCLOAK_ISSUER: http://localhost:8080/realms/fintech-lab
+      KEYCLOAK_AUDIENCE: fintech-api
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/fintech-lab/protocol/openid-connect/certs
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=12).close()"]
+      interval: 20s
+      timeout: 15s
+      retries: 5
+      start_period: 90s
+
+volumes:
+  postgres-data:
+    external: true
+    name: fintech-postgres-data
+  keycloak-data:
+    external: true
+    name: fintech-keycloak-data

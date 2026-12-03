@@ -1,0 +1,10 @@
+# Allow only the files needed to build the API image.
+**
+!Dockerfile
+!.dockerignore
+!requirements.txt
+!main.py
+!database.py
+!models.py
+!security.py
+!observability.py
