@@ -1,4 +1,4 @@
-name: FinTech API CI
+name: FinTech API CI/CD
 
 on:
   push:
@@ -32,3 +32,35 @@ jobs:
         run: python -m unittest -v test_api
       - name: Build Docker image
         run: docker build -t fintech-api:ci .
+
+  publish-image:
+    needs: test-and-build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build release image
+        shell: bash
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA}"
+          docker build \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --tag "$image" .
+          echo "IMAGE_URI=$image" >> "$GITHUB_ENV"
+      - name: Authenticate to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Publish Docker image
+        run: docker push "$IMAGE_URI"
+      - name: Logout from GHCR
+        if: always()
+        run: docker logout ghcr.io
