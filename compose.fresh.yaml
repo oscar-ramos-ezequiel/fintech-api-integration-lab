@@ -1,0 +1,60 @@
+name: fintech-fresh
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: fintech
+      POSTGRES_DB: fintech_db
+      POSTGRES_PASSWORD: ${FRESH_DB_PASSWORD:?Generate .env.fresh first}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./bootstrap/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U fintech -d fintech_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm", "--hostname=http://localhost:8081"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: lab-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${FRESH_ADMIN_PASSWORD:?Generate .env.fresh first}
+      FRESH_READER_SECRET: ${FRESH_READER_SECRET:?Generate .env.fresh first}
+      FRESH_WRITER_SECRET: ${FRESH_WRITER_SECRET:?Generate .env.fresh first}
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./bootstrap/fintech-lab-realm.json:/opt/keycloak/data/import/fintech-lab-realm.json:ro
+
+  api:
+    image: ghcr.io/oscar-ramos-ezequiel/fintech-api-integration-lab@sha256:d9bb0d1f4b3c101a7d8faf4aa5ffd98d5f73c3b2f71d1ac93c0c7f15375173f9
+    environment:
+      POSTGRES_USER: fintech
+      POSTGRES_DB: fintech_db
+      POSTGRES_PASSWORD: ${FRESH_DB_PASSWORD:?Generate .env.fresh first}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      KEYCLOAK_ISSUER: http://localhost:8081/realms/fintech-lab
+      KEYCLOAK_AUDIENCE: fintech-api
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/fintech-lab/protocol/openid-connect/certs
+    ports:
+      - "127.0.0.1:8001:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=12).close()"]
+      interval: 10s
+      timeout: 15s
+      retries: 12
+      start_period: 120s
+
+volumes:
+  postgres-data:
+  keycloak-data:
